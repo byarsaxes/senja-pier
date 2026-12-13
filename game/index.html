@@ -541,6 +541,25 @@ function drawFish(x, y, len, sp, flip, wag, alpha, silhouette) {
   ctx.restore();
 }
 
+/* v3.2: the hook belongs in the MOUTH (tip of the head), never the back.
+   Mouth in fish-local coords is at the snout tip; transform it through
+   flip + body rotation so the line always ends exactly there. */
+function mouthPoint(cx, cy, len, sp, flip, rot) {
+  const sh = FISH_SHAPE[sp.id] || FISH_SHAPE.perch;
+  let mx = len * (.52 + sh.snout * .07), my = len * sh.depth * .10;
+  if (flip) mx = -mx;
+  const ca = Math.cos(rot || 0), sa = Math.sin(rot || 0);
+  return { x: cx + mx * ca - my * sa, y: cy + mx * sa + my * ca };
+}
+function drawHook(x, y, ang) {               // little silver hook in the lip
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang || 0);
+  ctx.strokeStyle = '#e8edf2'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(0, 2);
+  ctx.arc(3.4, 2, 3.4, Math.PI, Math.PI * .15, true); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -7, 2, 0, TAU); ctx.fill();
+  ctx.restore();
+}
+
 /* ---------------- drawing: scene ---------------- */
 function drawScene(dt) {
   const wy = WATER_Y(), px = PIER_X(), t = G.time;
@@ -820,6 +839,79 @@ function drawScene(dt) {
   ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
 }
 
+/* v3.2: human arms + hands. Two-segment sleeved arm (upper arm from the
+   shoulder, forearm from a real elbow) ending in a cuff; hands are drawn
+   over the rod grip / reel knob with palm, wrapping fingers and thumb. */
+function drawArm(sx, sy, tx, ty, upper, fore, bend, dark) {
+  const dx = tx - sx, dy = ty - sy;
+  let d = Math.hypot(dx, dy) || 1;
+  const maxD = upper + fore - .5;
+  if (d > maxD) { tx = sx + dx / d * maxD; ty = sy + dy / d * maxD; d = maxD; }
+  const a = (upper * upper - fore * fore + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, upper * upper - a * a));
+  const ux = dx / d, uy = dy / d;
+  const ex = sx + ux * a - uy * h * bend, ey = sy + uy * a + ux * h * bend;
+  const sleeve = dark ? '#e8940f' : '#f7b733', shade = dark ? '#c96f12' : '#e07b24';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(120,60,10,.65)'; ctx.lineWidth = 15;      // outline pass
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(tx, ty); ctx.stroke();
+  ctx.strokeStyle = sleeve; ctx.lineWidth = 12.5;                    // upper arm
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
+  ctx.lineWidth = 10.5;                                              // forearm
+  ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(tx, ty); ctx.stroke();
+  ctx.strokeStyle = shade; ctx.lineWidth = 2.4;                      // sleeve fold shade
+  ctx.beginPath(); ctx.moveTo(sx + 2, sy + 4);
+  ctx.quadraticCurveTo(ex, ey + 5, tx - 3, ty + 4); ctx.stroke();
+  ctx.fillStyle = sleeve;                                            // shoulder cap
+  ctx.beginPath(); ctx.arc(sx, sy, 7.5, 0, TAU); ctx.fill();
+  ctx.fillStyle = shade;                                             // elbow crease
+  ctx.beginPath(); ctx.arc(ex, ey, 3.2, 0, TAU); ctx.fill();
+  const wx = lerp(ex, tx, .82), wy = lerp(ey, ty, .82);             // cuff at wrist
+  ctx.strokeStyle = '#d96f1e'; ctx.lineWidth = 11.5;
+  ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(tx, ty); ctx.stroke();
+  ctx.strokeStyle = '#f2c49b'; ctx.lineWidth = 7;                    // wrist skin
+  ctx.beginPath(); ctx.moveTo(tx, ty);
+  ctx.lineTo(tx + (tx - ex) / fore * 4, ty + (ty - ey) / fore * 4); ctx.stroke();
+  return { x: tx, y: ty };
+}
+function finger(x, y, len, wid, ang) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.fillStyle = '#f2c49b';
+  ctx.strokeStyle = 'rgba(150,85,45,.55)'; ctx.lineWidth = 1.1;
+  ctx.beginPath(); ctx.ellipse(0, 0, wid, len, 0, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(170,100,55,.55)'; ctx.lineWidth = 1;      // knuckle crease
+  ctx.beginPath(); ctx.moveTo(-wid * .7, 0); ctx.lineTo(wid * .7, 0); ctx.stroke();
+  ctx.restore();
+}
+function drawGripHand(x, y, ang) {           // palm + 4 fingers wrapping the grip, thumb across
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.fillStyle = '#eab086'; ctx.strokeStyle = 'rgba(150,85,45,.85)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.ellipse(-1, -2, 8.6, 6.6, 0, 0, TAU); ctx.fill(); ctx.stroke(); // palm back, chibi-sized
+  ctx.restore();
+  for (let i = 0; i < 4; i++) {              // short fingers curl over the front of the grip
+    const along = -5.4 + i * 3.6;
+    finger(x + ca * along - sa * 3.7, y + sa * along + ca * 3.7, 4.3 - Math.abs(i - 1.5) * .5, 2.9, ang + Math.PI / 2);
+  }
+  finger(x + ca * 5.8 + sa * 3.4, y + sa * 5.8 - ca * 3.4, 4.4, 2.9, ang + .55);  // thumb across
+}
+function drawKnobHand(x, y, ang) {           // fingers curled around the crank knob
+  ctx.fillStyle = '#eab086'; ctx.strokeStyle = 'rgba(150,85,45,.85)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.ellipse(x - 1.5, y - 1.6, 7.4, 6.2, ang, 0, TAU); ctx.fill(); ctx.stroke();
+  for (let i = 0; i < 3; i++)
+    finger(x - 4 + i * 3.9, y + 3.4, 3.9, 2.7, .25 - i * .22);
+  finger(x + 5.6, y - 2.8, 4.2, 2.8, -1.05);                              // thumb on top
+}
+function drawOpenHand(x, y, tilt) {          // waving hand: palm + spread fingers
+  ctx.save(); ctx.translate(x, y); ctx.rotate(tilt);
+  ctx.fillStyle = '#f2c49b'; ctx.strokeStyle = 'rgba(150,85,45,.85)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.ellipse(0, 2, 7.6, 8.6, 0, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  const spread = [[-6.4, -7.5, -.42, 6.4], [-2.4, -9.6, -.14, 7.6],
+                  [1.8, -9.8, .13, 7.8], [5.8, -8.2, .4, 6.6]];
+  for (const [fx, fy, fa, fl] of spread) finger(x + fx, y + fy, fl, 2.5, fa);
+  finger(x - 8.2, y + 1.5, 5.4, 2.7, -.95);                               // thumb
+}
 function drawPierAndAngler(dt) {
   const wy = WATER_Y(), px = PIER_X(), t = G.time;
   const deckY = wy - 64;
@@ -1053,28 +1145,20 @@ function drawPierAndAngler(dt) {
   ctx.fillStyle = 'rgba(244,130,110,.55)';
   ctx.beginPath(); ctx.ellipse(19, -109, 5, 3.4, 0, 0, TAU); ctx.fill();
   ctx.restore();   // head
-  // arms: front hand on grip; rear hand works the reel crank in circles
+  /* arms (v3.2 human anatomy): rear arm first (darker, behind), then the
+     front arm. Front hand grips the rod; rear hand grips the lower handle
+     for cast/hookset, works the crank knob in wait/reel, waves on card.
+     The hands themselves are drawn over the rod after it (below). */
   const grip = { x: 34, y: -78 + Math.sin(t * 2.1) * 1.2 };
-  const crankR = 10.5;
-  const crankHand = { x: grip.x - 11 + Math.cos(G.crank) * crankR,
-                      y: grip.y + 13 + Math.sin(G.crank) * crankR };
-  ctx.strokeStyle = '#f5a623'; ctx.lineWidth = 13;
-  ctx.beginPath(); ctx.moveTo(14, -92); ctx.quadraticCurveTo(30, -88, grip.x, grip.y); ctx.stroke();
-  if (G.mode === 'card') {   // proud: free arm raised in triumph
-    const wave = Math.sin(t * 5) * 5;
-    ctx.strokeStyle = '#e07b24';
-    ctx.beginPath(); ctx.moveTo(6, -94); ctx.quadraticCurveTo(-8, -118, -4 + wave, -138); ctx.stroke();
-    ctx.fillStyle = '#f2c49b';
-    ctx.beginPath(); ctx.arc(-4 + wave, -140, 6.6, 0, TAU); ctx.fill();
-  } else {
-    ctx.strokeStyle = '#e07b24';
-    ctx.beginPath(); ctx.moveTo(10, -80);
-    ctx.quadraticCurveTo(22, -66, crankHand.x, crankHand.y); ctx.stroke();
-    ctx.fillStyle = '#f2c49b';
-    ctx.beginPath(); ctx.arc(crankHand.x, crankHand.y, 6.4, 0, TAU); ctx.fill();
-  }
-  ctx.fillStyle = '#f2c49b';
-  ctx.beginPath(); ctx.arc(grip.x, grip.y, 7, 0, TAU); ctx.fill();
+  const wave = Math.sin(t * 5) * 5;
+  let rearWrist;
+  if (G.mode === 'card') rearWrist = { x: -6 + wave, y: -134 };            // raised, waving
+  else if (G.mode === 'wait' || G.mode === 'reel')
+    rearWrist = { x: 32.8 + Math.cos(G.crank) * 10.4,                      // on the crank knob
+                  y: -69.4 + Math.sin(G.crank) * 10.4 };
+  else rearWrist = { x: 25.5, y: -71.5 };                                  // lower handle grip
+  drawArm(7, -90, rearWrist.x, rearWrist.y, 21, 21, G.mode === 'card' ? -1 : 1, true);
+  drawArm(16, -92, grip.x, grip.y, 16, 16, 1, false);
   ctx.restore();
 
   /* ---- rod (bends with tension / charge) ---- */
@@ -1104,6 +1188,17 @@ function drawPierAndAngler(dt) {
     const gx = lerp(gripW.x, tip.x, f), gy = lerp(gripW.y, tip.y, f) - 10 * Math.sin(f * Math.PI);
     ctx.beginPath(); ctx.arc(gx, gy + 4, 3.4, 0, TAU); ctx.stroke();
   }
+  /* hands over the rod (v3.2): fingers visibly wrap grip / knob */
+  const gripAng = Math.atan2(-18, 24);                 // handle direction
+  if (G.mode === 'card') {
+    drawOpenHand(ax + A.shift + (-6 + wave) * 1.34,
+                 ay + bob + A.crouch - 134 * 1.34 - 6, Math.sin(t * 5) * .3);
+  } else if (G.mode === 'wait' || G.mode === 'reel') {
+    drawKnobHand(chX, chY, G.crank);
+  } else {
+    drawGripHand(gripW.x - 11, gripW.y + 8.3, gripAng);   // second hand on handle
+  }
+  drawGripHand(gripW.x, gripW.y, gripAng);
 }
 
 function drawBobber(x, y, dip) {
@@ -1126,21 +1221,27 @@ function updateTargetFish(dt) {
   const wy = WATER_Y(), t = G.time;
   if (tg.dart > 0) tg.dart -= dt; else if (tg.dart < 0) tg.dart += dt;
   let gx, gy, speed;
-  if (G.mode === 'bite') { gx = b.x; gy = wy + 16; speed = 7; }        // lunge!
-  else {
+  const tLen = clamp(80 + tg.cm * 1.7, 105, 215);
+  const tSh = FISH_SHAPE[tg.sp.id] || FISH_SHAPE.perch;
+  const mouthOff = tLen * (.52 + tSh.snout * .07);                     // centre -> mouth
+  if (G.mode === 'bite') {                                             // lunge: MOUTH on the bait
+    const dir = tg.x <= b.x ? 1 : -1;
+    gx = b.x - dir * mouthOff; gy = wy + 38 - tLen * tSh.depth * .10;
+    tg.flip = dir < 0; speed = 7;
+  } else {
     const prog = 1 - clamp(G.waitT / G.waitTotal, 0, 1);               // 0..1
     const orbit = lerp(150, 52, prog);                                 // closes in
     const side = Math.sin(t * .85) > 0 ? 1 : -1;
     gx = b.x + Math.sin(t * .85) * orbit;
     gy = wy + 44 + Math.cos(t * 1.7) * 15 + (1 - prog) * 46;
-    if (tg.dart > 0) { gx = b.x - side * 26; gy = wy + 30; }          // nibble touch
+    if (tg.dart > 0) { gx = b.x - side * (mouthOff - 12); gy = wy + 34; tg.flip = side < 0; } // nibble: mouth touches bait
     if (tg.dart < 0) { gx = b.x + side * 190; gy = wy + 90; }         // spooked back-off
     speed = tg.dart !== 0 ? 5.2 : lerp(1.5, 2.6, prog);
   }
   const k = Math.min(1, dt * speed);
   const dx = gx - tg.x;
   tg.x += dx * k; tg.y += (gy - tg.y) * k;
-  if (Math.abs(dx) > 6) tg.flip = dx < 0;
+  if (Math.abs(dx) > 6 && G.mode !== 'bite' && tg.dart <= 0) tg.flip = dx < 0;
   /* two nearest ambient fish also drift toward the bait */
   let attracted = 0;
   for (const s of swimmers) {
@@ -1219,11 +1320,14 @@ function drawLineAndBobber(dt) {
     // the prize fish arcs beside its result card, still on the line
     const last = G.basket[G.basket.length - 1];
     const fx = W * .668, fy = wy - 158 + Math.sin(t * 2.4) * 10;
+    const cardRot = -.38 + Math.sin(t * 5) * .07;
+    const cardMouth = mouthPoint(fx, fy, 312, last.sp, true, cardRot);   // line to the MOUTH
     ctx.strokeStyle = 'rgba(255,250,235,.92)'; ctx.lineWidth = 2.6;
     ctx.beginPath(); ctx.moveTo(tip.x, tip.y);
-    ctx.quadraticCurveTo((tip.x + fx) / 2, Math.min(tip.y, fy) - 44, fx - 118, fy - 14);
+    ctx.quadraticCurveTo((tip.x + cardMouth.x) / 2, Math.min(tip.y, cardMouth.y) - 44,
+      cardMouth.x, cardMouth.y);
     ctx.stroke();
-    ctx.save(); ctx.translate(fx, fy); ctx.rotate(-.38 + Math.sin(t * 5) * .07);
+    ctx.save(); ctx.translate(fx, fy); ctx.rotate(cardRot);
     ctx.translate(-fx, -fy);
     drawFish(fx, fy, 312, last.sp, true, t * 10, 1, false);   // v3: bursts out of the card
     ctx.restore();
@@ -1245,6 +1349,7 @@ function drawLineAndBobber(dt) {
         ctx.stroke();
       }
     }
+    drawHook(cardMouth.x, cardMouth.y, cardRot);   // hook in the lip
   }
   const b = G.bobber;
   if (!b) return;
@@ -1254,7 +1359,14 @@ function drawLineAndBobber(dt) {
     by = wy + Math.sin(t * 2.6) * 2.4 + nib;
     bx = b.x + Math.sin(t * .9) * 3;
   }
-  if (G.mode === 'reel' && G.reel) { bx = G.reel.fishX; by = G.reel.fishY; }
+  let reelMouth = null, reelRot = 0;
+  if (G.mode === 'reel' && G.reel) {
+    const r0 = G.reel, len0 = (105 + r0.cm * 2.35) * 1.22;
+    const ang0 = clamp(Math.atan2(wy - r0.fishY, r0.fishX - PIER_X()) * .55, -.15, .5);
+    reelRot = -ang0 + Math.sin(t * 9) * .1;
+    reelMouth = mouthPoint(r0.fishX, r0.fishY, len0, r0.sp, true, reelRot);
+    bx = reelMouth.x; by = reelMouth.y;              // line ends at the MOUTH
+  }
   // line: sagging curve, taut when reeling
   const taut = G.mode === 'reel' ? clamp(G.reel.tension / 100, 0, 1) : 0;
   const sag = lerp(Math.abs(bx - tip.x) * .16 + 26, 4, taut);
@@ -1262,7 +1374,8 @@ function drawLineAndBobber(dt) {
   ctx.lineWidth = G.mode === 'reel' ? 2.4 : 1.8;
   const vib = G.mode === 'reel' ? Math.sin(t * 46) * clamp(G.reel.tension - 45, 0, 55) * .09 : 0;
   ctx.beginPath(); ctx.moveTo(tip.x, tip.y);
-  ctx.quadraticCurveTo((tip.x + bx) / 2 + vib, Math.max(tip.y, by) + sag, bx, by - 12);
+  ctx.quadraticCurveTo((tip.x + bx) / 2 + vib, Math.max(tip.y, by) + sag,
+    bx, G.mode === 'reel' ? by : by - 12);
   ctx.stroke();
   if (G.mode !== 'reel') drawBobber(bx, by, 0);
   if (G.mode === 'bite') {
@@ -1294,12 +1407,16 @@ function drawLineAndBobber(dt) {
       const dyp = wy - Math.sin(da) * len * .30 - ((t * 90 + i * 23) % 46);
       ctx.beginPath(); ctx.arc(dxp, dyp, 2 + (i % 3), 0, TAU); ctx.fill();
     }
-    ctx.save(); ctx.translate(r.fishX, r.fishY); ctx.rotate(-ang + Math.sin(t * 9) * .1);
+    ctx.save(); ctx.translate(r.fishX, r.fishY); ctx.rotate(reelRot);
     ctx.translate(-r.fishX, -r.fishY);
     drawFish(r.fishX, r.fishY, len, r.sp, true, t * (9 + r.sp.speed * 5), 1, false);
     ctx.restore();
-    // hook point sparkle
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(r.fishX - len * .42, r.fishY - 6, 3, 0, TAU); ctx.fill();
+    // hook in the mouth + sparkle exactly there
+    if (reelMouth) {
+      drawHook(reelMouth.x, reelMouth.y, reelRot);
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(reelMouth.x, reelMouth.y - 4, 3, 0, TAU); ctx.fill();
+    }
   }
 }
 function splashRing(x) {
