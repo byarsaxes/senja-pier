@@ -536,8 +536,19 @@ function drawFish(x, y, len, sp, flip, wag, alpha, silhouette) {
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(len * .39, -hgt * .24, er, 0, TAU); ctx.fill();
   ctx.fillStyle = '#17202a'; ctx.beginPath(); ctx.arc(len * .405, -hgt * .24, er * .55, 0, TAU); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(len * .425, -hgt * .3, er * .22, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,.42)'; ctx.lineWidth = Math.max(1.1, len * .016);
-  ctx.beginPath(); ctx.arc(len * (.5 + sh.snout * .06), hgt * .1, len * .045, .5, 2.5); ctx.stroke();
+  /* v3.4 lips + mouth corner: a real anchor point for the hook */
+  const lipX = len * (.52 + sh.snout * .07), lipY = hgt * .1;
+  ctx.fillStyle = 'rgba(190,90,90,.85)';
+  ctx.beginPath(); ctx.ellipse(lipX - len * .012, lipY, len * .028, hgt * .13, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(90,30,35,.75)'; ctx.lineWidth = Math.max(1.2, len * .018);
+  ctx.beginPath(); ctx.arc(lipX - len * .02, lipY, len * .04, .6, 2.4); ctx.stroke();
+  if (sp.id === 'koi') {                              // koi barbels beside the lips
+    ctx.strokeStyle = 'rgba(120,70,60,.8)'; ctx.lineWidth = Math.max(1.1, len * .014);
+    for (const s of [-1, 1]) { ctx.beginPath();
+      ctx.moveTo(lipX - len * .02, lipY + s * hgt * .1);
+      ctx.quadraticCurveTo(lipX + len * .03, lipY + s * hgt * .3,
+        lipX - len * .01, lipY + s * hgt * .48); ctx.stroke(); }
+  }
   ctx.restore();
 }
 
@@ -562,6 +573,11 @@ function drawHook(x, y, ang) {               // VISIBLE J-hook in the mouth corn
   }
   ctx.strokeStyle = '#eef3f8'; ctx.lineWidth = 3;                    // barb point
   ctx.beginPath(); ctx.moveTo(12.6, -1); ctx.lineTo(9.5, 3.5); ctx.stroke();
+  /* lip flesh drawn OVER the bend base: the hook reads as PIERCING the lip,
+     shank in front of the face, curve disappearing behind the lip */
+  ctx.fillStyle = 'rgba(205,105,105,.95)';
+  ctx.beginPath(); ctx.ellipse(1.5, 2.5, 4.6, 6.2, .3, 0, TAU); ctx.fill();
+  ctx.strokeStyle = 'rgba(90,30,35,.6)'; ctx.lineWidth = 1.4; ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -14, 3, 0, TAU); ctx.fill();  // eye
   ctx.restore();
 }
@@ -849,21 +865,24 @@ function drawScene(dt) {
    shoulder, forearm from a real elbow) ending in a cuff; hands are drawn
    over the rod grip / reel knob with palm, wrapping fingers and thumb. */
 function drawArm(sx, sy, tx, ty, upper, fore, bend, dark) {
+  const ws = dark ? .8 : 1;                    // far arm thinner: depth cue
   const dx = tx - sx, dy = ty - sy;
   let d = Math.hypot(dx, dy) || 1;
   const maxD = upper + fore - .5;
   if (d > maxD) { tx = sx + dx / d * maxD; ty = sy + dy / d * maxD; d = maxD; }
   const a = (upper * upper - fore * fore + d * d) / (2 * d);
-  const h = Math.sqrt(Math.max(0, upper * upper - a * a));
+  const h = Math.min(9.5, Math.sqrt(Math.max(0, upper * upper - a * a)));  // elbow never loops
   const ux = dx / d, uy = dy / d;
   const ex = sx + ux * a - uy * h * bend, ey = sy + uy * a + ux * h * bend;
-  const sleeve = dark ? '#d97c0e' : '#f39c12', shade = dark ? '#b85c0d' : '#d96f1e';
+  /* v3.4: sleeves clearly DARKER than the yellow jacket + strong outline,
+     so the shoulder->elbow->wrist chain never melts into the torso */
+  const sleeve = dark ? '#8a3f06' : '#dd7a10', shade = dark ? '#662d04' : '#b85c0d';
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(120,60,10,.65)'; ctx.lineWidth = 15;      // outline pass
+  ctx.strokeStyle = 'rgba(80,38,4,.9)'; ctx.lineWidth = 14.5 * ws;  // outline pass
   ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(tx, ty); ctx.stroke();
-  ctx.strokeStyle = sleeve; ctx.lineWidth = 12.5;                    // upper arm
+  ctx.strokeStyle = sleeve; ctx.lineWidth = 11.5 * ws;               // upper arm
   ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.stroke();
-  ctx.lineWidth = 10.5;                                              // forearm
+  ctx.lineWidth = 10 * ws;                                           // forearm
   ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(tx, ty); ctx.stroke();
   ctx.strokeStyle = shade; ctx.lineWidth = 2.4;                      // sleeve fold shade
   ctx.beginPath(); ctx.moveTo(sx + 2, sy + 4);
@@ -872,12 +891,15 @@ function drawArm(sx, sy, tx, ty, upper, fore, bend, dark) {
   ctx.beginPath(); ctx.arc(sx, sy, 7.5, 0, TAU); ctx.fill();
   ctx.fillStyle = shade;                                             // elbow crease
   ctx.beginPath(); ctx.arc(ex, ey, 3.2, 0, TAU); ctx.fill();
-  const wx = lerp(ex, tx, .82), wy = lerp(ey, ty, .82);             // cuff at wrist
-  ctx.strokeStyle = '#d96f1e'; ctx.lineWidth = 11.5;
-  ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(tx, ty); ctx.stroke();
-  ctx.strokeStyle = '#f2c49b'; ctx.lineWidth = 7;                    // wrist skin
+  const wx = lerp(ex, tx, .76), wy = lerp(ey, ty, .76);             // cuff band
+  const cx2 = lerp(ex, tx, .95), cy2 = lerp(ey, ty, .95);
+  ctx.strokeStyle = '#8a4a10'; ctx.lineWidth = 12;                   // dark cuff, joined to sleeve
+  ctx.beginPath(); ctx.moveTo(wx, wy); ctx.lineTo(cx2, cy2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,210,140,.8)'; ctx.lineWidth = 2;       // cuff rim
+  ctx.beginPath(); ctx.moveTo(cx2, cy2); ctx.lineTo(tx, ty); ctx.stroke();
+  ctx.strokeStyle = '#f2c49b'; ctx.lineWidth = 5.5;                  // short wrist skin only
   ctx.beginPath(); ctx.moveTo(tx, ty);
-  ctx.lineTo(tx + (tx - ex) / fore * 4, ty + (ty - ey) / fore * 4); ctx.stroke();
+  ctx.lineTo(tx + (tx - ex) / fore * 2.5, ty + (ty - ey) / fore * 2.5); ctx.stroke();
   return { x: tx, y: ty };
 }
 function finger(x, y, len, wid, ang) {
@@ -1055,8 +1077,10 @@ function drawPierAndAngler(dt) {
     leanT = 3.5 + sway * .5 + nibAlert * 5; tipYT = Math.sin(t * 1.7) * 3 - nibAlert * 7;
   } else if (G.mode === 'bite') {      // coiled, ready to strike
     leanT = 11; crouchT = 4; tipYT = -12;
-  } else if (G.mode === 'reel') {      // fighting stance, lean vs tension
-    leanT = -8 - G.reel.tension * .15; crouchT = 3.5;
+  } else if (G.mode === 'reel') {      // fighting stance: torso rotates at the
+    /* hips -(8..25)deg with tension, hips sink back, knees load (v3.4) */
+    leanT = -8 - clamp(G.reel.tension, 0, 100) * .17;
+    crouchT = 3.5 + clamp(G.reel.tension, 0, 100) * .045;
     tipYT = -hookSnap * 62;
   } else if (G.mode === 'card') {      // proud lift
     leanT = -5 + Math.sin(t * 2.6) * 1.6; tipYT = -46;
@@ -1071,27 +1095,37 @@ function drawPierAndAngler(dt) {
   /* reel crank: spins while reeling-in, slow turns while waiting */
   const cranking = G.mode === 'reel' && (G.mouse.down || G.spaceDown);
   if (cranking) G.crank += dt * 13;
-  const bob = breathe;
-  ctx.save(); ctx.translate(ax + A.shift, ay + bob + A.crouch); ctx.rotate(A.lean * Math.PI / 180);
+  /* shoulder tremble + body tug when the fish jumps/fights (v3.4) */
+  const tug = G.mode === 'reel' && G.reel
+    ? Math.sin(t * 38) * clamp(G.reel.tension - 40, 0, 60) * .022
+      + (G.reel.phase === 'jump' ? Math.sin(clamp(G.reel.jumpT / (G.reel.jumpDur || .72), 0, 1) * Math.PI) * 3.2 : 0)
+    : 0;
+  const hipBack = G.mode === 'reel' && G.reel ? -clamp(G.reel.tension, 0, 100) * .09 : 0;
+  const bob = breathe + tug;
+  ctx.save(); ctx.translate(ax + A.shift + hipBack, ay + bob + A.crouch); ctx.rotate(A.lean * Math.PI / 180);
   ctx.scale(1.34, 1.34);                                  // v3: hero angler dominates the pier
   // shadow
   ctx.fillStyle = 'rgba(0,0,0,.28)';
   ctx.beginPath(); ctx.ellipse(2, 3 - bob, 34, 7, 0, 0, TAU); ctx.fill();
   // legs + boots: stance widens when fighting/charging, knees bend in crouch,
   // feet stay planted while weight shifts above them
-  const stance = G.mode === 'reel' ? 17 : G.mode === 'charge' ? 11 : 5;  // braced wide vs the pull
+  const stance = G.mode === 'reel' ? 21 : G.mode === 'charge' ? 12 : 6;  // braced wide vs the pull
   const knee = A.crouch * 1.15;
-  /* v3.3 PROFILE legs: far leg darker behind, near leg brighter in front,
-     staggered front/back stance facing the water (side view, not front) */
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#27435e'; ctx.lineWidth = 12;                    // far leg (back)
-  ctx.beginPath(); ctx.moveTo(-4, -44); ctx.lineTo(-9 - stance * .5 + knee, -25);
-  ctx.lineTo(-13 - stance, -9); ctx.stroke();
-  ctx.strokeStyle = '#3d6488'; ctx.lineWidth = 13;                    // near leg (front)
-  ctx.beginPath(); ctx.moveTo(7, -44); ctx.lineTo(13 + stance * .4 + knee, -25);
+  /* v3.4 PROFILE legs with real load: FRONT knee bent forward over the
+     planted foot, BACK leg straight, driving diagonally into the deck.
+     Far leg darker behind, near leg brighter in front. */
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(18,30,48,.85)'; ctx.lineWidth = 15;         // leg outlines
+  ctx.beginPath(); ctx.moveTo(-4, -44); ctx.lineTo(-13 - stance, -9); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(6, -44); ctx.lineTo(16 + stance * .55 + knee, -24);
   ctx.lineTo(14 + stance, -9); ctx.stroke();
-  ctx.strokeStyle = 'rgba(140,190,230,.5)'; ctx.lineWidth = 2.4;      // near-leg rim light
-  ctx.beginPath(); ctx.moveTo(11, -42); ctx.lineTo(17 + stance * .4 + knee, -25);
+  ctx.strokeStyle = '#27435e'; ctx.lineWidth = 12;                    // back leg: straight anchor
+  ctx.beginPath(); ctx.moveTo(-4, -44); ctx.lineTo(-13 - stance, -9); ctx.stroke();
+  ctx.strokeStyle = '#3d6488'; ctx.lineWidth = 13;                    // front leg: knee bent
+  ctx.beginPath(); ctx.moveTo(6, -44); ctx.lineTo(16 + stance * .55 + knee, -24);
+  ctx.lineTo(14 + stance, -9); ctx.stroke();
+  ctx.strokeStyle = 'rgba(140,190,230,.55)'; ctx.lineWidth = 2.4;     // near-leg rim light
+  ctx.beginPath(); ctx.moveTo(10, -42); ctx.lineTo(19 + stance * .55 + knee, -25);
   ctx.lineTo(18 + stance, -11); ctx.stroke();
   // profile boots: heel at ankle, toe pointing forward (toward water)
   for (const [bx, dark] of [[-13 - stance, 1], [14 + stance, 0]]) {
@@ -1103,43 +1137,66 @@ function drawPierAndAngler(dt) {
     ctx.fillStyle = 'rgba(255,200,150,.45)'; ctx.fillRect(bx - 6, -12, 11, 3);
     ctx.fillStyle = '#3d1c12'; ctx.fillRect(bx - 6, -3, 22, 3);       // sole
   }
+  /* v3.4 hand anchors + FAR arm drawn FIRST (behind torso): rear hand low
+     on the butt end near the waist (t~0.12 of handle), front hand high on
+     the grip above the reel (t~0.38); elbows from two-bone IK, down/out,
+     rear elbow tucked to the ribs. Draw order: far arm -> torso -> neck/
+     head -> ear (opaque) -> beanie -> near arm -> hands over rod. */
+  const grip = { x: 42, y: -86 + Math.sin(t * 2.1) * 1.2 };
+  const butt = { x: 18, y: -58 + Math.sin(t * 2.1) * 1.2 };
+  const wave = Math.sin(t * 5) * 5;
+  let rearWrist;
+  if (G.mode === 'card') rearWrist = { x: -6 + wave, y: -134 };
+  else if (G.mode === 'reel')
+    rearWrist = { x: 37 + Math.cos(G.crank) * 9.7, y: -66 + Math.sin(G.crank) * 9.7 };
+  else rearWrist = butt;
+  drawArm(2, -90, rearWrist.x, rearWrist.y, 24, 22, G.mode === 'card' ? -1 : 1, true);
   /* v3.3 PROFILE jacket: side view matching the profile head/body —
      curved back on the left, chest bulging right, zipper along the FRONT
      edge, ONE visible pocket, hood resting behind the neck. */
   const jg = ctx.createLinearGradient(-20, -102, 24, -40);
   jg.addColorStop(0, '#f0a51f'); jg.addColorStop(.55, '#ffd23f'); jg.addColorStop(1, '#f5a623');
   ctx.fillStyle = jg;
+  /* v3.4 torso narrowed ~35%: pure profile, not a 3/4 front pasted on legs */
   ctx.beginPath();
-  ctx.moveTo(-19, -40);                                               // back hem
-  ctx.quadraticCurveTo(-24, -72, -17, -94);                           // curved back
-  ctx.quadraticCurveTo(-13, -102, -4, -103);                          // shoulder top
-  ctx.quadraticCurveTo(12, -104, 18, -96);                            // chest top
-  ctx.quadraticCurveTo(25, -78, 23, -58);                             // chest/belly front
-  ctx.quadraticCurveTo(22, -44, 17, -39);                             // front hem
-  ctx.quadraticCurveTo(-2, -34, -19, -40); ctx.closePath(); ctx.fill();
+  ctx.moveTo(-14, -40);                                               // back hem
+  ctx.quadraticCurveTo(-18, -72, -12, -94);                           // curved back
+  ctx.quadraticCurveTo(-9, -102, -2, -103);                           // shoulder top
+  ctx.quadraticCurveTo(8, -104, 13, -96);                             // chest top
+  ctx.quadraticCurveTo(18, -78, 16, -58);                             // chest/belly front
+  ctx.quadraticCurveTo(15, -44, 12, -39);                             // front hem
+  ctx.quadraticCurveTo(-2, -34, -14, -40); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,60,10,.55)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = 'rgba(160,80,10,.38)';                              // back shade
-  ctx.beginPath(); ctx.moveTo(-19, -40); ctx.quadraticCurveTo(-24, -72, -17, -94);
-  ctx.quadraticCurveTo(-13, -102, -6, -103);
-  ctx.quadraticCurveTo(-12, -72, -9, -38);
-  ctx.quadraticCurveTo(-15, -37, -19, -40); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-14, -40); ctx.quadraticCurveTo(-18, -72, -12, -94);
+  ctx.quadraticCurveTo(-9, -102, -4, -103);
+  ctx.quadraticCurveTo(-8, -72, -6, -38);
+  ctx.quadraticCurveTo(-11, -37, -14, -40); ctx.fill();
   ctx.fillStyle = '#e8a81c';                                          // hood behind neck
-  ctx.beginPath(); ctx.ellipse(-14, -99, 8, 10, .35, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-11, -99, 7, 10, .35, 0, TAU); ctx.fill();
   ctx.strokeStyle = 'rgba(160,80,10,.55)'; ctx.lineWidth = 2;         // folds follow body
-  for (const [fx3, fy3] of [[-8, -86], [4, -90], [-6, -66], [8, -62]]) {
+  for (const [fx3, fy3] of [[-6, -86], [2, -90], [-4, -66], [5, -62]]) {
     ctx.beginPath(); ctx.moveTo(fx3, fy3);
-    ctx.quadraticCurveTo(fx3 + 5, fy3 + 8, fx3 + 2, fy3 + 17); ctx.stroke();
+    ctx.quadraticCurveTo(fx3 + 4, fy3 + 8, fx3 + 1, fy3 + 17); ctx.stroke();
   }
   ctx.strokeStyle = '#c75e12'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(17.5, -97);                             // zipper: front edge
-  ctx.quadraticCurveTo(23, -76, 20.5, -57); ctx.quadraticCurveTo(19.5, -46, 16, -40);
+  ctx.beginPath(); ctx.moveTo(12.5, -97);                             // zipper: front edge
+  ctx.quadraticCurveTo(17, -76, 15, -57); ctx.quadraticCurveTo(14, -46, 11.5, -40);
   ctx.stroke();
-  ctx.fillStyle = '#8a4a10'; ctx.fillRect(15.6, -92, 3.4, 6);         // zipper pull
-  ctx.fillStyle = '#e07b24'; ctx.fillRect(-4, -58, 15, 13);           // ONE side pocket
-  ctx.strokeStyle = 'rgba(120,60,10,.55)'; ctx.lineWidth = 2;
-  ctx.strokeRect(-4, -58, 15, 13);
-  ctx.beginPath(); ctx.moveTo(-4, -53); ctx.lineTo(11, -53); ctx.stroke();  // pocket flap
+  ctx.fillStyle = '#8a4a10'; ctx.fillRect(11, -92, 3.2, 6);           // zipper pull
+  /* pocket as a slanted SLIVER at the side waist (profile), never frontal */
+  ctx.fillStyle = '#e07b24';
+  ctx.beginPath(); ctx.moveTo(-2, -59); ctx.lineTo(4.5, -56.5);
+  ctx.lineTo(3.5, -46); ctx.lineTo(-3, -48.5); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(120,60,10,.6)'; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-2, -55); ctx.lineTo(4.5, -52.5); ctx.stroke();  // slanted flap
   ctx.strokeStyle = 'rgba(160,80,10,.6)';                             // hem band
-  ctx.beginPath(); ctx.moveTo(-18, -44); ctx.quadraticCurveTo(0, -38, 18, -43); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-13, -44); ctx.quadraticCurveTo(0, -38, 13, -43); ctx.stroke();
+  /* short neck so the head sits ON the body, not pasted to it */
+  ctx.fillStyle = '#e8a87c';
+  ctx.beginPath(); ctx.moveTo(-3, -108); ctx.lineTo(7, -108);
+  ctx.lineTo(8, -96); ctx.lineTo(-2, -96); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(160,90,50,.45)'; ctx.fillRect(-3, -102, 11, 3);
   // head: turns toward bobber/fish, bobs with breath, blinks
   const lookX = (G.mode === 'wait' || G.mode === 'bite' || G.mode === 'reel') ? 3.2
               : G.mode === 'charge' ? -2.4 : Math.sin(t * .8) * 2;
@@ -1147,7 +1204,6 @@ function drawPierAndAngler(dt) {
   ctx.save(); ctx.translate(lookX, headBob); ctx.rotate(lookX * .012);
   ctx.fillStyle = '#f2c49b';
   ctx.beginPath(); ctx.arc(2, -118, 21, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#e8a87c'; ctx.beginPath(); ctx.arc(-18, -116, 6, 0, TAU); ctx.fill(); // ear
   // green beanie, PROFILE: dome swept back, brim juts forward over the
   // forehead, ear flap hangs at the back of the head
   ctx.fillStyle = '#2e9e6b';
@@ -1168,14 +1224,22 @@ function drawPierAndAngler(dt) {
   ctx.beginPath(); ctx.ellipse(-17, -112, 5.5, 8, .15, 0, TAU); ctx.fill();
   ctx.fillStyle = '#ffd23f';   // pompom lags behind head movement
   ctx.beginPath(); ctx.arc(2 - lookX * .8 + Math.sin(t * 3.4) * 1.6, -148 + Math.abs(Math.sin(t * 2.1)) * 2, 8, 0, TAU); ctx.fill();
+  /* ear OPAQUE, drawn after the beanie: no translucent circle bleeding
+     through the hat (v3.4 layer-order fix) */
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#e8a87c'; ctx.strokeStyle = 'rgba(150,85,45,.7)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.ellipse(-13, -112, 4.6, 5.6, .15, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(150,85,45,.8)';
+  ctx.beginPath(); ctx.arc(-13, -112, 2.2, .4, 2.6); ctx.stroke();
   // face: cheek shade, nose, brow, eye
   ctx.fillStyle = 'rgba(216,140,90,.45)';
   ctx.beginPath(); ctx.ellipse(-6, -108, 11, 13, .3, 0, TAU); ctx.fill();
-  ctx.strokeStyle = '#c47b4a'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(20, -114); ctx.quadraticCurveTo(24, -110, 20, -107); ctx.stroke();
-  ctx.strokeStyle = '#26303a'; ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.moveTo(8, -123);
-  ctx.lineTo(17, G.mode === 'reel' || G.mode === 'bite' ? -120 : -122); ctx.stroke();
+  ctx.strokeStyle = '#c47b4a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(20, -113); ctx.quadraticCurveTo(22.5, -110.5, 20, -108.5); ctx.stroke();
+  const straining = G.mode === 'reel' || G.mode === 'bite';
+  ctx.strokeStyle = '#26303a'; ctx.lineWidth = 2.8;
+  ctx.beginPath(); ctx.moveTo(7, straining ? -124.5 : -123);
+  ctx.lineTo(17, straining ? -119.5 : -122); ctx.stroke();          // brow drops under load
   const blink = (t % 3.7) < .13 && G.mode !== 'bite';   // eyelid blink
   ctx.fillStyle = '#26303a';
   if (blink) { ctx.fillRect(10, -117, 7, 1.8); }
@@ -1184,38 +1248,33 @@ function drawPierAndAngler(dt) {
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.arc(14 + lookX * .35, -117, 1, 0, TAU); ctx.fill();
   }
-  ctx.strokeStyle = '#26303a'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
-  ctx.beginPath();
-  if (G.mode === 'reel' || G.mode === 'bite') ctx.arc(15, -106, 4.5, .2, 2.6);
-  else ctx.arc(12, -108, 6, .25, 1.7);
-  ctx.stroke();
+  if (straining) {                                   // gritted mouth, not a smile
+    ctx.fillStyle = '#7a3b2e';
+    ctx.beginPath(); ctx.ellipse(15, -103.5, 4.6, 2.6, .15, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillRect(11.4, -105.6, 7.2, 2);      // clenched teeth
+    if (G.mode === 'reel' && G.reel && G.reel.tension > 55) {        // sweat bead
+      ctx.fillStyle = 'rgba(170,225,255,.95)';
+      ctx.beginPath(); ctx.ellipse(6, -121 + (t * 14 % 7), 2, 3, .3, 0, TAU); ctx.fill();
+    }
+  } else {
+    ctx.strokeStyle = '#26303a'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(12, -108, 6, .25, 1.7); ctx.stroke();
+  }
   ctx.fillStyle = 'rgba(244,130,110,.55)';
   ctx.beginPath(); ctx.ellipse(19, -109, 5, 3.4, 0, 0, TAU); ctx.fill();
   ctx.restore();   // head
-  /* arms (v3.2 human anatomy): rear arm first (darker, behind), then the
-     front arm. Front hand grips the rod; rear hand grips the lower handle
-     for cast/hookset, works the crank knob in wait/reel, waves on card.
-     The hands themselves are drawn over the rod after it (below). */
-  /* v3.3 hand POSITIONS like a real angler: the two hands are clearly
-     SEPARATED along a long slanted handle — front hand high on the grip
-     above the reel, rear hand low on the butt end near the waist (or on
-     the crank knob while reeling). Arms read shoulder->elbow->wrist. */
-  const grip = { x: 42, y: -86 + Math.sin(t * 2.1) * 1.2 };               // upper grip
-  const butt = { x: 18, y: -58 + Math.sin(t * 2.1) * 1.2 };               // butt end, near waist
-  const wave = Math.sin(t * 5) * 5;
-  let rearWrist;
-  if (G.mode === 'card') rearWrist = { x: -6 + wave, y: -134 };            // raised, waving
-  else if (G.mode === 'reel')
-    rearWrist = { x: 37 + Math.cos(G.crank) * 9.7,                         // on the crank knob
-                  y: -66 + Math.sin(G.crank) * 9.7 };
-  else rearWrist = butt;                                                   // lower hand on butt end
-  drawArm(6, -90, rearWrist.x, rearWrist.y, 23, 23, G.mode === 'card' ? -1 : 1, true);
-  drawArm(17, -93, grip.x, grip.y, 20, 20, 1, false);
+  /* NEAR arm last (v3.4 draw order): shoulder on the narrowed torso,
+     elbow IK down/out, hand high on the grip. Hands drawn over rod below. */
+  drawArm(11, -93, grip.x, grip.y, 18, 18, 1, false);
   ctx.restore();
 
-  /* ---- rod (bends with tension / charge) ---- */
+  /* ---- rod (v3.4: one Bezier system with line + hook) ---- */
   const tip0 = ROD_TIP();
-  const bend = G.mode === 'reel' ? G.reel.tension * .95
+  const jumpF = G.mode === 'reel' && G.reel && G.reel.phase === 'jump'
+    ? clamp(G.reel.jumpT / (G.reel.jumpDur || .72), 0, 1) : -1;
+  /* tip bows DOWN toward the fish as it leaps, lifts again as it falls */
+  const jumpDip = jumpF >= 0 ? Math.sin(jumpF * Math.PI) * 26 : 0;
+  const bend = G.mode === 'reel' ? G.reel.tension * 1.25 + jumpDip
              : G.mode === 'charge' ? -G.power * .45
              : Math.sin(t * 1.8) * 3 + (G.nibbleAnim > 0 ? Math.sin(t * 30) * 2.4 : 0);
   /* world anchors matching the local hand positions above (x1.34 scale):
@@ -1234,10 +1293,19 @@ function drawPierAndAngler(dt) {
   ctx.lineTo(gripW.x + hUx * 10, gripW.y + hUy * 10); ctx.stroke();
   ctx.fillStyle = '#3d2614';                                               // butt cap
   ctx.beginPath(); ctx.arc(buttW.x - hUx * 8, buttW.y - hUy * 8, 4.6, 0, TAU); ctx.fill();
-  ctx.strokeStyle = '#3d5a80'; ctx.lineWidth = 4.6;
+  /* quadratic Bezier: control point pulled by tension so the blank curves
+     hard under a big fish and the tip tangent flows into the line */
+  const rodCtrl = { x: lerp(gripW.x, tip.x, .5) - bend * .18,
+                    y: lerp(gripW.y, tip.y, .5) - 26 + bend * .55 };
+  ctx.strokeStyle = 'rgba(16,26,44,.85)'; ctx.lineWidth = 6.4; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(gripW.x, gripW.y);
-  ctx.quadraticCurveTo(lerp(gripW.x, tip.x, .55), lerp(gripW.y, tip.y, .55) - 16 + bend * .4, tip.x, tip.y);
-  ctx.stroke();
+  ctx.quadraticCurveTo(rodCtrl.x, rodCtrl.y, tip.x, tip.y); ctx.stroke();
+  ctx.strokeStyle = '#3d5a80'; ctx.lineWidth = 4.4;
+  ctx.beginPath(); ctx.moveTo(gripW.x, gripW.y);
+  ctx.quadraticCurveTo(rodCtrl.x, rodCtrl.y, tip.x, tip.y); ctx.stroke();
+  ctx.strokeStyle = 'rgba(170,205,240,.75)'; ctx.lineWidth = 1.6;    // blank highlight
+  ctx.beginPath(); ctx.moveTo(gripW.x, gripW.y - 1.6);
+  ctx.quadraticCurveTo(rodCtrl.x, rodCtrl.y - 1.6, tip.x, tip.y - 1.2); ctx.stroke();
   /* reel hangs BELOW the handle, between the two separated hands;
      crank knob synced with the rear hand while reeling */
   const reelC = { x: (gripW.x + buttW.x) / 2 - hUy * 13, y: (gripW.y + buttW.y) / 2 + hUx * 13 };
@@ -1251,11 +1319,16 @@ function drawPierAndAngler(dt) {
   ctx.strokeStyle = '#8a93a3'; ctx.lineWidth = 3.4;
   ctx.beginPath(); ctx.moveTo(reelC.x, reelC.y); ctx.lineTo(chX, chY); ctx.stroke();
   ctx.fillStyle = '#3d2614'; ctx.beginPath(); ctx.arc(chX, chY, 4.6, 0, TAU); ctx.fill();
-  // guides
-  ctx.strokeStyle = 'rgba(240,240,240,.85)'; ctx.lineWidth = 1.6;
-  for (const f of [.45, .68, .88]) {
-    const gx = lerp(gripW.x, tip.x, f), gy = lerp(gripW.y, tip.y, f) - 10 * Math.sin(f * Math.PI);
-    ctx.beginPath(); ctx.arc(gx, gy + 4, 3.4, 0, TAU); ctx.stroke();
+  // guides ON the same Bezier curve (t=.55/.70/.85), feet touching the blank
+  const bez = f => { const u = 1 - f; return {
+    x: u * u * gripW.x + 2 * u * f * rodCtrl.x + f * f * tip.x,
+    y: u * u * gripW.y + 2 * u * f * rodCtrl.y + f * f * tip.y }; };
+  for (const f of [.55, .70, .85]) {
+    const p = bez(f);
+    ctx.strokeStyle = '#8a93a3'; ctx.lineWidth = 2.2;                // guide foot
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 1, p.y + 6); ctx.stroke();
+    ctx.strokeStyle = 'rgba(245,248,252,.95)'; ctx.lineWidth = 1.7;  // ring
+    ctx.beginPath(); ctx.arc(p.x + 1, p.y + 9, 3.6, 0, TAU); ctx.stroke();
   }
   /* hands over the rod (v3.3 positions): upper hand on the high grip,
      lower hand separated on the butt end / crank knob */
