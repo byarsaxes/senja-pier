@@ -166,7 +166,7 @@
       <div class="tag">One pier, one sunset, a basket to fill before dark.</div>
       <div class="how" id="howText">
         <b>1. Cast</b> — move the mouse to aim, <b>hold</b> mouse / Space to charge power, <b>release</b> to throw. Farther casts reach rarer fish.<br>
-        <b>2. Hook</b> — small nibbles are fakes. When the bobber dives with a <b>!</b>, click / Space fast!<br>
+        <b>2. Hook</b> — a fish will swim up and circle your bait. Small nibbles are just tastes; when it strikes with <b>BITE!</b>, click / Space!<br>
         <b>3. Reel</b> — <b>hold</b> to pull, <b>release</b> while the fish fights. Keep the needle in the <b>green zone</b>; red for too long snaps the line.<br>
         <b>4. Sell &amp; upgrade</b> — sell today's basket in the Shop, buy a better rod, line and bait, and hit the daily coin quota before the timer ends.
       </div>
@@ -238,7 +238,10 @@ const G = {
   mouse: { x: 800, y: 300, down: false },
   power: 0, powerDir: 1, aimX: 820,
   bobber: null,             // {x,y, tx, t, dur, sx, sy}
-  waitT: 0, nibbleT: 0, biteT: 0, hooked: null,
+  waitT: 0, waitTotal: 1, nibbleT: 0, nibblesLeft: 0, biteT: 0, hooked: null,
+  target: null,            // fish that swims to the bait, nibbles, then bites
+  swingT: 0, hookT: 0, crank: 0,   // angler animation timers / reel crank angle
+  anim: { lean: 0, crouch: 0, tipX: 0, tipY: 0, shift: 0 },
   reel: null,               // {sp, cm, value, dist, tension, danger, phase, phaseT, fishX, fishY, jumpT}
   card: null, banner: '', bannerT: 0,
   particles: [], ripples: [], floaters: [],
@@ -789,6 +792,7 @@ function drawScene(dt) {
     ctx.beginPath(); ctx.ellipse(r.x, r.y + 3, r.r, r.r * .26, 0, 0, TAU); ctx.stroke();
   }
 
+  drawTargetFish();
   drawPierAndAngler(dt);
   drawLineAndBobber(dt);
 
@@ -932,26 +936,63 @@ function drawPierAndAngler(dt) {
   for (let i = 0; i < 3; i++) { ctx.beginPath();
     ctx.ellipse(178, deckY - 16 - i * 4, 22 - i * 4, 7, 0, 0, TAU); ctx.stroke(); }
 
-  /* ---- angler (chibi, yellow jacket, green beanie) ---- */
+  /* ---- angler (chibi, yellow jacket, green beanie) ----
+     v3.1: never a statue — breathing, sway, weight shift, head tracking
+     the bobber, blinking, plus real-fisherman moves per state. */
   const ax = px - 52, ay = deckY - 14;             // feet
-  const bob = Math.sin(t * 2.2) * 1.6;
-  const lean = G.mode === 'reel' ? -15 - G.reel.tension * .13
-             : G.mode === 'charge' ? 8 : G.mode === 'bite' ? 11
-             : G.mode === 'wait' ? 3.5 : Math.sin(t * 1.4) * 1.4;
-  ctx.save(); ctx.translate(ax, ay + bob); ctx.rotate(lean * Math.PI / 180);
+  const breathe = Math.sin(t * 2.1) * 2.1;                       // chest rises/falls
+  const sway = Math.sin(t * 1.15) * 1.7;                         // idle body sway
+  const shiftW = Math.sin(t * .55) * 3.2;                        // weight foot to foot
+  const swing = G.swingT > 0 ? Math.sin((1 - G.swingT / .5) * Math.PI) : 0;   // cast follow-through
+  const hookSnap = G.hookT > 0 ? Math.sin((1 - G.hookT / .38) * Math.PI) : 0; // hookset
+  const nibAlert = G.nibbleAnim > 0 ? 1 : 0;
+  let leanT, crouchT = 0, tipXT = 0, tipYT = 0;
+  if (G.mode === 'charge') {           // wind-up: pull rod back, knees bent
+    leanT = -9 - G.power * .10; crouchT = 5 + G.power * .07;
+    tipXT = -52 - G.power * .35; tipYT = -34;
+  } else if (G.mode === 'cast') {      // throw: fast forward swing, follow-through
+    leanT = 15 * swing + 3; crouchT = -2 * swing;
+    tipXT = 86 * swing; tipYT = 58 * swing;
+  } else if (G.mode === 'wait') {      // relaxed two-hand hold, watching bobber
+    leanT = 3.5 + sway * .5 + nibAlert * 5; tipYT = Math.sin(t * 1.7) * 3 - nibAlert * 7;
+  } else if (G.mode === 'bite') {      // coiled, ready to strike
+    leanT = 11; crouchT = 4; tipYT = -12;
+  } else if (G.mode === 'reel') {      // fighting stance, lean vs tension
+    leanT = -8 - G.reel.tension * .15; crouchT = 3.5;
+    tipYT = -hookSnap * 62;
+  } else if (G.mode === 'card') {      // proud lift
+    leanT = -5 + Math.sin(t * 2.6) * 1.6; tipYT = -46;
+  } else { leanT = sway; }
+  if (hookSnap > 0) leanT -= hookSnap * 13;
+  const A = G.anim, ks = Math.min(1, dt * 9);      // smooth pose blending
+  A.lean += (leanT - A.lean) * ks;
+  A.crouch += (crouchT - A.crouch) * ks;
+  A.tipX += (tipXT - A.tipX) * Math.min(1, dt * 13);
+  A.tipY += (tipYT - A.tipY) * Math.min(1, dt * 13);
+  A.shift += (shiftW - A.shift) * Math.min(1, dt * 3);
+  /* reel crank: spins while reeling-in, slow turns while waiting */
+  const cranking = (G.mode === 'reel' && (G.mouse.down || G.spaceDown)) ||
+                   (G.mode === 'wait' && Math.sin(t * .7) > .55);
+  if (cranking) G.crank += dt * (G.mode === 'reel' ? 13 : 3.2);
+  const bob = breathe;
+  ctx.save(); ctx.translate(ax + A.shift, ay + bob + A.crouch); ctx.rotate(A.lean * Math.PI / 180);
   ctx.scale(1.34, 1.34);                                  // v3: hero angler dominates the pier
   // shadow
   ctx.fillStyle = 'rgba(0,0,0,.28)';
   ctx.beginPath(); ctx.ellipse(2, 3 - bob, 34, 7, 0, 0, TAU); ctx.fill();
-  // legs + boots
-  ctx.fillStyle = '#33526e';
-  ctx.fillRect(-15, -44, 13, 36); ctx.fillRect(4, -44, 13, 36);
+  // legs + boots: stance widens when fighting/charging, knees bend in crouch,
+  // feet stay planted while weight shifts above them
+  const stance = (G.mode === 'reel' || G.mode === 'charge') ? 9 : 3;
+  const knee = A.crouch * 1.15;
+  ctx.strokeStyle = '#33526e'; ctx.lineWidth = 13; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-8, -44); ctx.lineTo(-10 - stance * .4 + knee, -24); ctx.lineTo(-11 - stance, -9); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(10, -44); ctx.lineTo(12 + stance * .4 + knee, -24); ctx.lineTo(11 + stance, -9); ctx.stroke();
   ctx.fillStyle = '#7a3b2e';
-  ctx.fillRect(-18, -11, 19, 11); ctx.fillRect(2, -11, 21, 11);
+  ctx.fillRect(-20 - stance, -11, 19, 11); ctx.fillRect(2 + stance, -11, 21, 11);
   ctx.fillStyle = 'rgba(255,200,150,.5)';
-  ctx.fillRect(-18, -11, 19, 3); ctx.fillRect(2, -11, 21, 3);
+  ctx.fillRect(-20 - stance, -11, 19, 3); ctx.fillRect(2 + stance, -11, 21, 3);
   ctx.fillStyle = '#4a2318';
-  ctx.fillRect(-18, -3, 19, 3); ctx.fillRect(2, -3, 21, 3);
+  ctx.fillRect(-20 - stance, -3, 19, 3); ctx.fillRect(2 + stance, -3, 21, 3);
   // yellow jacket body
   const jg = ctx.createLinearGradient(0, -102, 0, -40);
   jg.addColorStop(0, '#ffd23f'); jg.addColorStop(1, '#f5a623');
@@ -973,7 +1014,11 @@ function drawPierAndAngler(dt) {
   ctx.fillRect(-22, -58, 15, 13); ctx.fillRect(9, -58, 15, 13);       // pockets
   ctx.strokeStyle = 'rgba(120,60,10,.55)'; ctx.lineWidth = 2;
   ctx.strokeRect(-22, -58, 15, 13); ctx.strokeRect(9, -58, 15, 13);
-  // head
+  // head: turns toward bobber/fish, bobs with breath, blinks
+  const lookX = (G.mode === 'wait' || G.mode === 'bite' || G.mode === 'reel') ? 3.2
+              : G.mode === 'charge' ? -2.4 : Math.sin(t * .8) * 2;
+  const headBob = Math.sin(t * 2.1 + .6) * 1.5;
+  ctx.save(); ctx.translate(lookX, headBob); ctx.rotate(lookX * .012);
   ctx.fillStyle = '#f2c49b';
   ctx.beginPath(); ctx.arc(2, -118, 21, 0, TAU); ctx.fill();
   ctx.fillStyle = '#e8a87c'; ctx.beginPath(); ctx.arc(-18, -116, 6, 0, TAU); ctx.fill(); // ear
@@ -982,7 +1027,8 @@ function drawPierAndAngler(dt) {
   ctx.beginPath(); ctx.arc(2, -124, 22, Math.PI * 1.02, Math.PI * 2.02); ctx.fill();
   ctx.fillRect(-20, -128, 44, 10);
   ctx.fillStyle = '#257a52'; ctx.fillRect(-20, -121, 44, 4);
-  ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(2, -148, 8, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#ffd23f';   // pompom lags behind head movement
+  ctx.beginPath(); ctx.arc(2 - lookX * .8 + Math.sin(t * 3.4) * 1.6, -148 + Math.abs(Math.sin(t * 2.1)) * 2, 8, 0, TAU); ctx.fill();
   // face: cheek shade, nose, brow, eye
   ctx.fillStyle = 'rgba(216,140,90,.45)';
   ctx.beginPath(); ctx.ellipse(-6, -108, 11, 13, .3, 0, TAU); ctx.fill();
@@ -991,10 +1037,14 @@ function drawPierAndAngler(dt) {
   ctx.strokeStyle = '#26303a'; ctx.lineWidth = 2.6;
   ctx.beginPath(); ctx.moveTo(8, -123);
   ctx.lineTo(17, G.mode === 'reel' || G.mode === 'bite' ? -120 : -122); ctx.stroke();
+  const blink = (t % 3.7) < .13 && G.mode !== 'bite';   // eyelid blink
   ctx.fillStyle = '#26303a';
-  ctx.beginPath(); ctx.arc(13, -116, 2.8, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(14, -117, 1, 0, TAU); ctx.fill();
+  if (blink) { ctx.fillRect(10, -117, 7, 1.8); }
+  else {
+    ctx.beginPath(); ctx.arc(13 + lookX * .35, -116, 2.8, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(14 + lookX * .35, -117, 1, 0, TAU); ctx.fill();
+  }
   ctx.strokeStyle = '#26303a'; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
   ctx.beginPath();
   if (G.mode === 'reel' || G.mode === 'bite') ctx.arc(15, -106, 4.5, .2, 2.6);
@@ -1002,24 +1052,38 @@ function drawPierAndAngler(dt) {
   ctx.stroke();
   ctx.fillStyle = 'rgba(244,130,110,.55)';
   ctx.beginPath(); ctx.ellipse(19, -109, 5, 3.4, 0, 0, TAU); ctx.fill();
-  // arms toward rod grip
-  const grip = { x: 34, y: -78 };
+  ctx.restore();   // head
+  // arms: front hand on grip; rear hand works the reel crank in circles
+  const grip = { x: 34, y: -78 + Math.sin(t * 2.1) * 1.2 };
+  const crankR = 10.5;
+  const crankHand = { x: grip.x - 11 + Math.cos(G.crank) * crankR,
+                      y: grip.y + 13 + Math.sin(G.crank) * crankR };
   ctx.strokeStyle = '#f5a623'; ctx.lineWidth = 13;
   ctx.beginPath(); ctx.moveTo(14, -92); ctx.quadraticCurveTo(30, -88, grip.x, grip.y); ctx.stroke();
-  ctx.strokeStyle = '#e07b24';
-  ctx.beginPath(); ctx.moveTo(10, -80); ctx.quadraticCurveTo(24, -70, grip.x - 8, grip.y + 7); ctx.stroke();
+  if (G.mode === 'card') {   // proud: free arm raised in triumph
+    const wave = Math.sin(t * 5) * 5;
+    ctx.strokeStyle = '#e07b24';
+    ctx.beginPath(); ctx.moveTo(6, -94); ctx.quadraticCurveTo(-8, -118, -4 + wave, -138); ctx.stroke();
+    ctx.fillStyle = '#f2c49b';
+    ctx.beginPath(); ctx.arc(-4 + wave, -140, 6.6, 0, TAU); ctx.fill();
+  } else {
+    ctx.strokeStyle = '#e07b24';
+    ctx.beginPath(); ctx.moveTo(10, -80);
+    ctx.quadraticCurveTo(22, -66, crankHand.x, crankHand.y); ctx.stroke();
+    ctx.fillStyle = '#f2c49b';
+    ctx.beginPath(); ctx.arc(crankHand.x, crankHand.y, 6.4, 0, TAU); ctx.fill();
+  }
   ctx.fillStyle = '#f2c49b';
   ctx.beginPath(); ctx.arc(grip.x, grip.y, 7, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(grip.x - 9, grip.y + 8, 6.4, 0, TAU); ctx.fill();
   ctx.restore();
 
   /* ---- rod (bends with tension / charge) ---- */
   const tip0 = ROD_TIP();
   const bend = G.mode === 'reel' ? G.reel.tension * .95
              : G.mode === 'charge' ? -G.power * .45
-             : Math.sin(t * 1.8) * 3;
-  const gripW = { x: ax + 46, y: ay - 105 + bob };
-  const tip = { x: tip0.x + bend * .55, y: tip0.y + bend };
+             : Math.sin(t * 1.8) * 3 + (G.nibbleAnim > 0 ? Math.sin(t * 30) * 2.4 : 0);
+  const gripW = { x: ax + A.shift + 46 + A.lean * 1.1, y: ay - 105 + bob + A.crouch };
+  const tip = { x: tip0.x + bend * .55 + A.tipX, y: tip0.y + bend + A.tipY };
   G.rodTip = tip;
   ctx.strokeStyle = '#6e4a2a'; ctx.lineWidth = 6; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(gripW.x - 16, gripW.y + 12); ctx.lineTo(gripW.x + 8, gripW.y - 6); ctx.stroke();
@@ -1027,9 +1091,13 @@ function drawPierAndAngler(dt) {
   ctx.beginPath(); ctx.moveTo(gripW.x, gripW.y);
   ctx.quadraticCurveTo(lerp(gripW.x, tip.x, .55), lerp(gripW.y, tip.y, .55) - 16 + bend * .4, tip.x, tip.y);
   ctx.stroke();
-  // reel spool
+  // reel spool + rotating crank handle (synced with the rear hand)
   ctx.fillStyle = '#c75146'; ctx.beginPath(); ctx.arc(gripW.x - 2, gripW.y + 12, 9, 0, TAU); ctx.fill();
   ctx.fillStyle = '#e8e3d9'; ctx.beginPath(); ctx.arc(gripW.x - 2, gripW.y + 12, 4, 0, TAU); ctx.fill();
+  const chX = gripW.x - 2 + Math.cos(G.crank) * 14, chY = gripW.y + 12 + Math.sin(G.crank) * 14;
+  ctx.strokeStyle = '#8a93a3'; ctx.lineWidth = 3.4;
+  ctx.beginPath(); ctx.moveTo(gripW.x - 2, gripW.y + 12); ctx.lineTo(chX, chY); ctx.stroke();
+  ctx.fillStyle = '#3d2614'; ctx.beginPath(); ctx.arc(chX, chY, 4.6, 0, TAU); ctx.fill();
   // guides
   ctx.strokeStyle = 'rgba(240,240,240,.85)'; ctx.lineWidth = 1.6;
   for (const f of [.45, .68, .88]) {
@@ -1048,6 +1116,70 @@ function drawBobber(x, y, dip) {
   ctx.beginPath(); ctx.arc(0, 0, 9, 0, TAU); ctx.stroke();
   ctx.fillStyle = '#ffd23f'; ctx.fillRect(-1.6, -17, 3.2, 9);
   ctx.restore();
+}
+
+/* v3.1: the target fish visibly swims to the bait, circles/sniffs it,
+   darts in for nibbles, and lunges on the bite. */
+function updateTargetFish(dt) {
+  const tg = G.target, b = G.bobber;
+  if (!tg || !b) return;
+  const wy = WATER_Y(), t = G.time;
+  if (tg.dart > 0) tg.dart -= dt; else if (tg.dart < 0) tg.dart += dt;
+  let gx, gy, speed;
+  if (G.mode === 'bite') { gx = b.x; gy = wy + 16; speed = 7; }        // lunge!
+  else {
+    const prog = 1 - clamp(G.waitT / G.waitTotal, 0, 1);               // 0..1
+    const orbit = lerp(150, 52, prog);                                 // closes in
+    const side = Math.sin(t * .85) > 0 ? 1 : -1;
+    gx = b.x + Math.sin(t * .85) * orbit;
+    gy = wy + 44 + Math.cos(t * 1.7) * 15 + (1 - prog) * 46;
+    if (tg.dart > 0) { gx = b.x - side * 26; gy = wy + 30; }          // nibble touch
+    if (tg.dart < 0) { gx = b.x + side * 190; gy = wy + 90; }         // spooked back-off
+    speed = tg.dart !== 0 ? 5.2 : lerp(1.5, 2.6, prog);
+  }
+  const k = Math.min(1, dt * speed);
+  const dx = gx - tg.x;
+  tg.x += dx * k; tg.y += (gy - tg.y) * k;
+  if (Math.abs(dx) > 6) tg.flip = dx < 0;
+  /* two nearest ambient fish also drift toward the bait */
+  let attracted = 0;
+  for (const s of swimmers) {
+    if (attracted >= 2) break;
+    const sx = s.x * W;
+    if (Math.abs(sx - b.x) < 340) {
+      attracted++;
+      s.x += clamp((b.x + (attracted === 1 ? -150 : 160) - sx) / W, -.0016, .0016);
+      s.dir = (b.x - sx) > 0 ? 1 : -1;
+    }
+  }
+}
+function drawTargetFish() {
+  const tg = G.target, b = G.bobber;
+  if (!tg || !b || (G.mode !== 'wait' && G.mode !== 'bite')) return;
+  const wy = WATER_Y(), t = G.time;
+  const len = clamp(80 + tg.cm * 1.7, 105, 215);
+  /* bait worm hanging under the bobber, wiggling */
+  ctx.strokeStyle = 'rgba(255,250,235,.75)'; ctx.lineWidth = 1.4;
+  ctx.beginPath(); ctx.moveTo(b.x, wy + 6); ctx.lineTo(b.x + Math.sin(t * 3) * 3, wy + 30); ctx.stroke();
+  ctx.strokeStyle = '#e88ca0'; ctx.lineWidth = 4.6; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i <= 5; i++) {
+    const wx2 = b.x + Math.sin(t * 6 + i * 1.3) * 4, wy2 = wy + 30 + i * 3.6;
+    i === 0 ? ctx.moveTo(wx2, wy2) : ctx.lineTo(wx2, wy2);
+  }
+  ctx.stroke();
+  /* soft shadow + the fish itself, big and clearly heading for the bait */
+  ctx.fillStyle = 'rgba(4,26,44,.32)';
+  ctx.beginPath(); ctx.ellipse(tg.x, Math.min(H - 24, tg.y + 52), len * .42, 7, 0, 0, TAU); ctx.fill();
+  const tilt = clamp((wy + 40 - tg.y) / 260, -.22, .22) * (tg.flip ? -1 : 1);
+  ctx.save(); ctx.translate(tg.x, tg.y); ctx.rotate(tilt); ctx.translate(-tg.x, -tg.y);
+  drawFish(tg.x, tg.y, len, tg.sp, tg.flip, t * 10, 1, false);
+  ctx.restore();
+  if (G.nibbleAnim > 0) {   // heart/sparkle pop at the bait on nibble
+    ctx.fillStyle = 'rgba(255,233,168,' + clamp(G.nibbleAnim * 1.8, 0, 1) + ')';
+    ctx.font = '900 20px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('…', b.x + 16, wy - 18);
+  }
 }
 
 function drawLineAndBobber(dt) {
@@ -1193,31 +1325,42 @@ function releaseCast() {
   const tip = G.rodTip || ROD_TIP();
   const tx = castLanding(G.power);
   G.bobber = { x: tip.x, y: tip.y, sx: tip.x, sy: tip.y, tx, t: 0, dur: .62 + G.power * .004, power: G.power };
-  G.mode = 'cast'; SFX.cast();
-  hint('Nice cast… watch the bobber. Nibbles are fakes!');
+  G.mode = 'cast'; G.swingT = .5; SFX.cast();   // follow-through swing
+  hint('Nice cast… a fish will come for the bait. Watch it approach!');
 }
 function landBobber() {
   const b = G.bobber; b.x = b.tx; b.y = WATER_Y();
   G.mode = 'wait';
-  G.waitT = rand(2.4, 5.6) / (1 + G.upg.bait * .28);
-  G.nibbleT = rand(.8, 1.6); G.nibbleAnim = 0;
+  /* v3.1: bite ALWAYS comes in 2.6-4.4s, any zone. The fish that will
+     bite is rolled NOW and visibly swims to the bait. */
+  G.waitTotal = G.waitT = rand(2.6, 4.4) / (1 + G.upg.bait * .28);
+  G.nibblesLeft = Math.random() < .75 ? 1 : 2;
+  G.nibbleT = G.waitT * rand(.45, .6); G.nibbleAnim = 0;
+  const f = rollFish(zoneOf(b.x));
+  const fromLeft = b.x > W * .55;
+  G.target = { sp: f.sp, cm: f.cm, value: f.value,
+    x: fromLeft ? b.x - rand(300, 420) : b.x + rand(300, 420),
+    y: WATER_Y() + rand(90, 170), flip: !fromLeft, dart: 0 };
   splash(b.x, WATER_Y(), 16); SFX.plop();
+  hint('A fish smells the bait… wait for it to strike!');
 }
 function pressAction() {
   audio();
   if (G.mode === 'aim') startCharge();
   else if (G.mode === 'wait') {
-    // struck too early: scare the fish, restart the wait
-    banner('Too soon!', 1); SFX.nibble(); splash(G.bobber.x, WATER_Y(), 10);
-    G.waitT = rand(2.2, 4.6) / (1 + G.upg.bait * .28);
-    hint('That was just a nibble — wait for the bobber to dive with a !');
+    /* v3.1: early click no longer resets the wait (that made the bait
+       feel ignored). The fish just backs off a touch and keeps coming. */
+    SFX.nibble(); splash(G.bobber.x, WATER_Y(), 8);
+    if (G.target) G.target.dart = -.5;
+    hint('Not yet — it is still circling the bait. Click when it strikes!');
   } else if (G.mode === 'bite') hookFish();
 }
 function releaseAction() { if (G.mode === 'charge') releaseCast(); }
 
 function hookFish() {
-  const zone = zoneOf(G.bobber.x);
-  const f = rollFish(zone);
+  G.hookT = .38;   // hookset snap animation
+  const f = G.target || rollFish(zoneOf(G.bobber.x));  // the fish you watched approach
+  G.target = null;
   G.reel = {
     sp: f.sp, cm: f.cm, value: f.value,
     dist: clamp((G.bobber.x - PIER_X()) / (W - 360 - PIER_X()), .25, 1) * 100,
@@ -1282,17 +1425,19 @@ function updateReel(dt) {
   const lineTol = 1 + G.upg.line * .3;         // wider safe handling
   const rodPull = 1 + G.upg.rod * .22;
   if (holding) {
-    const fightMul = r.phase === 'fight' ? 1.75 : r.phase === 'jump' ? 1.35 : 1;
-    r.tension += dt * 38 * r.sp.power * fightMul / lineTol;
-    r.dist -= dt * (r.phase === 'calm' ? 15 : 6) * rodPull / (0.75 + r.sp.power * .45);
+    /* v3.1 human balance: a person reacting to the meter label must win
+       most fights in ~8-14s, not time out at 40s */
+    const fightMul = r.phase === 'fight' ? 1.6 : r.phase === 'jump' ? 1.25 : 1;
+    r.tension += dt * 29 * r.sp.power * fightMul / lineTol;
+    r.dist -= dt * (r.phase === 'calm' ? 25 : 11) * rodPull / (0.75 + r.sp.power * .45);
     if (Math.random() < dt * 7) tone(rand(500, 800), 300, .05, 'triangle', .025);
   } else {
-    r.tension -= dt * 58;
-    r.dist += dt * (r.phase === 'fight' ? 4.6 * r.sp.power : 1.1);  // fish takes line back
+    r.tension -= dt * 66;
+    r.dist += dt * (r.phase === 'fight' ? 3.4 * r.sp.power : .8);  // fish takes line back
   }
   r.tension = clamp(r.tension, 0, 112);
   r.dist = clamp(r.dist, 0, 100);
-  if (r.tension > 88) { r.danger += dt; if (r.danger > 1.0 * lineTol) {
+  if (r.tension > 88) { r.danger += dt; if (r.danger > 1.5 * lineTol) {
       banner('LINE SNAPPED!', 1.8); SFX.snap(); splash(r.fishX, wy, 24, '#ffb3b3');
       endReel(false); return; } }
   else r.danger = Math.max(0, r.danger - dt * 1.6);
@@ -1340,16 +1485,24 @@ function update(dt) {
     b.y = lerp(b.sy, WATER_Y(), f) - Math.sin(f * Math.PI) * (90 + b.power * 1.1);
     if (f >= 1) landBobber();
   }
+  if (G.swingT > 0) G.swingT -= dt;
+  if (G.hookT > 0) G.hookT -= dt;
+  if (G.mode === 'wait' || G.mode === 'bite') updateTargetFish(dt);
   if (G.mode === 'wait') {
     G.waitT -= dt; G.nibbleT -= dt;
     if (G.nibbleAnim > 0) G.nibbleAnim -= dt;
-    if (G.nibbleT <= 0 && G.waitT > .7) {
-      G.nibbleAnim = .45; G.nibbleT = rand(.9, 1.9); SFX.nibble();
+    if (G.nibbleT <= 0 && G.nibblesLeft > 0 && G.waitT > .8) {
+      /* nibble = the target fish darts in and touches the bait */
+      G.nibblesLeft--; G.nibbleAnim = .5; G.nibbleT = rand(.7, 1.1);
+      if (G.target) G.target.dart = .55;
+      SFX.nibble();
       G.ripples.push({ x: G.bobber.x, y: WATER_Y(), r: 5, t: 0 });
+      hint('It is nibbling the bait… get ready…');
     }
     if (G.waitT <= 0) {
-      G.mode = 'bite'; G.biteT = .95; SFX.bite();
-      splash(G.bobber.x, WATER_Y(), 18);
+      G.mode = 'bite'; G.biteT = 1.45; SFX.bite();   // human-sized window
+      banner('BITE!', 1.45);
+      splash(G.bobber.x, WATER_Y(), 26);
       hint('BITE! Click / Space NOW!');
     }
   }
@@ -1357,7 +1510,7 @@ function update(dt) {
     G.biteT -= dt;
     if (G.biteT <= 0) {
       banner('It got away…', 1.3); splash(G.bobber.x, WATER_Y(), 14);
-      G.bobber = null; G.mode = 'aim';
+      G.bobber = null; G.target = null; G.mode = 'aim';
       hint('Too slow that time. Aim, hold, release to cast again!');
     }
   }
@@ -1561,6 +1714,18 @@ requestAnimationFrame(frame);
     if (demo === 'cast') {
       G.mode = 'charge'; G.power = 68; G.aimX = W * .68; G.mouse.x = G.aimX;
       hint('Release to cast — farther reaches rarer fish!');
+    } else if (demo === 'wait') {
+      /* v3.1 proof shot: target fish circling the bait under the bobber */
+      G.mode = 'wait'; G.waitTotal = 3.6; G.waitT = 1.7; G.nibbleAnim = .4;
+      G.bobber = { x: W * .62, y: WATER_Y() };
+      G.target = { sp: SPECIES[5], cm: 52, value: 166,
+        x: W * .62 - 118, y: WATER_Y() + 58, flip: false, dart: 0 };
+      hint('It is nibbling the bait… get ready…');
+    } else if (demo === 'castswing') {
+      G.mode = 'cast'; G.swingT = .28;
+      G.bobber = { x: W * .52, y: WATER_Y() - 150, sx: ROD_TIP().x, sy: ROD_TIP().y,
+                   tx: W * .68, t: .3, dur: .9, power: 74 };
+      hint('Nice cast… a fish will come for the bait. Watch it approach!');
     } else if (demo === 'bite') {
       G.mode = 'bite'; G.biteT = 9; G.bobber = { x: W * .70, y: WATER_Y() };
       hint('BITE! Click / Space NOW!'); banner('BITE!', 9);
@@ -1618,7 +1783,11 @@ requestAnimationFrame(frame);
     G.power = 72; releaseCast(); ok('cast mode + bobber', G.mode === 'cast' && !!G.bobber);
     for (let i = 0; i < 200 && G.mode === 'cast'; i++) update(.05);
     ok('bobber lands -> wait', G.mode === 'wait');
+    ok('target fish approaches bait', !!G.target && G.waitT <= 4.4);
+    const wtBefore = G.waitT; pressAction();
+    ok('early click does not reset wait', G.mode === 'wait' && G.waitT === wtBefore);
     G.waitT = 0; update(.05); ok('bite triggers', G.mode === 'bite');
+    ok('bite window human-sized >=1.2s', G.biteT >= 1.2);
     hookFish(); ok('hook -> reel', G.mode === 'reel' && !!G.reel);
     // reel with a simple green-zone controller
     let steps = 0;
